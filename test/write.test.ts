@@ -4932,6 +4932,111 @@ describe("XSLT/VT — skeleton create carries rootAttributes", () => {
 // ---------------------------------------------------------------------------
 
 /**
+ * Creation language. The create bodies used to hard-code "EN"; a system whose
+ * original language differs (FR here) refuses the create with DDIC_ADT_DDLS 016
+ * ("Language EN for creation of description is not equal to original FR").
+ * `ABAP_LANGUAGE` (cfg.language) now sets `adtcore:language` and
+ * `adtcore:masterLanguage` on every create path; unset keeps "EN".
+ */
+describe("create bodies carry the configured language (ABAP_LANGUAGE)", () => {
+  const withLang = (language: string): Config => ({ ...cfg(), language });
+
+  const routeFor = (uri: string, collection: string): Route => (r) => {
+    if (r.url === uri && r.method === "GET") return resp(404, NOT_FOUND_XML, OK_XML);
+    if (r.url === collection && r.method === "POST") return resp(201, "", {});
+    if (r.qs._action === "LOCK") return resp(200, LOCK_XML(), OK_XML);
+    if (r.qs._action === "UNLOCK") return resp(200, "", OK_TEXT);
+    if (r.method === "PUT") return resp(200, "", OK_TEXT);
+    return undefined;
+  };
+
+  const DDLS_URI = "/sap/bc/adt/ddic/ddl/sources/zi_lang_test";
+  const DDLS_COLLECTION = "/sap/bc/adt/ddic/ddl/sources";
+  const DDLS_SRC = "define view entity ZI_LANG_TEST as select from t000 { key mandt as Client }";
+  const PROG_COLLECTION = "/sap/bc/adt/programs/programs";
+  const XSLT_URI = "/sap/bc/adt/xslt/transformations/ztmd_lang";
+  const XSLT_COLLECTION = "/sap/bc/adt/xslt/transformations";
+
+  async function createBody(
+    config: Config,
+    target: { type: string; name: string },
+    uri: string,
+    collection: string,
+    source: string,
+  ): Promise<string> {
+    const { conn, adt } = await connected(routeFor(uri, collection), config);
+    await writeObject(conn, await authWrite(conn, target), { source });
+    return String(adt.calls.find((c) => c.url === collection && c.method === "POST")!.body);
+  }
+
+  it("vendor path (DDLS/DF): FR when configured, with trimming and upper-casing", async () => {
+    const body = await createBody(
+      withLang(" fr "),
+      { type: "DDLS/DF", name: "ZI_LANG_TEST" },
+      DDLS_URI,
+      DDLS_COLLECTION,
+      DDLS_SRC,
+    );
+    expect(body).toContain('adtcore:language="FR"');
+    expect(body).toContain('adtcore:masterLanguage="FR"');
+    expect(body).not.toContain('"EN"');
+  });
+
+  it("vendor path (DDLS/DF): unset keeps EN", async () => {
+    const body = await createBody(
+      cfg(),
+      { type: "DDLS/DF", name: "ZI_LANG_TEST" },
+      DDLS_URI,
+      DDLS_COLLECTION,
+      DDLS_SRC,
+    );
+    expect(body).toContain('adtcore:language="EN"');
+    expect(body).toContain('adtcore:masterLanguage="EN"');
+  });
+
+  it("skeleton path (XSLT/VT): FR when configured, EN when not", async () => {
+    const fr = await createBody(
+      withLang("FR"),
+      { type: "XSLT/VT", name: "ZTMD_LANG" },
+      XSLT_URI,
+      XSLT_COLLECTION,
+      '<xsl:transform version="1.0"></xsl:transform>',
+    );
+    expect(fr).toContain('adtcore:language="FR" adtcore:masterLanguage="FR" ');
+    const en = await createBody(
+      cfg(),
+      { type: "XSLT/VT", name: "ZTMD_LANG" },
+      XSLT_URI,
+      XSLT_COLLECTION,
+      '<xsl:transform version="1.0"></xsl:transform>',
+    );
+    expect(en).toContain('adtcore:language="EN" adtcore:masterLanguage="EN" ');
+  });
+
+  it("program path (PROG/P): FR when configured, EN when not", async () => {
+    const uri = "/sap/bc/adt/programs/programs/zmcp_lang";
+    const fr = await createBody(
+      withLang("FR"),
+      { type: "PROG/P", name: "ZMCP_LANG" },
+      uri,
+      PROG_COLLECTION,
+      "REPORT zmcp_lang.",
+    );
+    expect(fr).toContain('adtcore:language="FR" adtcore:masterLanguage="FR"');
+    const en = await createBody(
+      cfg(),
+      { type: "PROG/P", name: "ZMCP_LANG" },
+      uri,
+      PROG_COLLECTION,
+      "REPORT zmcp_lang.",
+    );
+    expect(en).toContain('adtcore:language="EN" adtcore:masterLanguage="EN"');
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+/**
  * `SRVB/SVB` — a third write engine only in the sense that it needs a
  * type-specific media type; the choreography is the SAME properties shape as
  * DOMA/DTEL/TTYP/MSAG/ENQU above (no `/source/main`, the object's own URI is

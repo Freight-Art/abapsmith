@@ -3694,6 +3694,10 @@ async function createNewObject(
       name: t.name,
       ...parent,
       description: t.description,
+      // The vendor library defaults both to "EN"; a system whose original
+      // language differs refuses the create (DDIC_ADT_DDLS 016). Sent only when
+      // configured, so an unset ABAP_LANGUAGE keeps the old body byte for byte.
+      ...(creationLanguageOverride(conn)),
       // `responsible` defaults to the logged-on user inside the library.
       // Two literal shapes, never a `corrNr: undefined` — see above.
       ...(corr?.kind === "transport" ? { transport: corr.corrNr } : {}),
@@ -3755,6 +3759,24 @@ function escapeXmlAttr(value: string): string {
  * `t.packageName` rather than hardcoding `$TMP`, so a transportable package
  * is not silently misrouted if one ever reaches this path.
  */
+/**
+ * Language written on a new object (`adtcore:language` / `adtcore:masterLanguage`):
+ * the configured `ABAP_LANGUAGE`, else "EN" — the value every create body carried
+ * before this was configurable. A system whose original language is not EN refuses
+ * a create in EN (DDIC_ADT_DDLS 016, "Language EN for creation of description is
+ * not equal to original FR").
+ */
+export function creationLanguage(conn: AbapConnection): string {
+  const configured = conn.cfg.language?.trim().toUpperCase();
+  return configured ? configured : "EN";
+}
+
+/** `createObject` options carrying the configured language; empty when none is configured. */
+function creationLanguageOverride(conn: AbapConnection): { language?: string; masterLanguage?: string } {
+  const configured = conn.cfg.language?.trim().toUpperCase();
+  return configured ? { language: configured, masterLanguage: configured } : {};
+}
+
 function buildSkeletonXml(
   conn: AbapConnection,
   t: ResolvedTarget,
@@ -3770,7 +3792,8 @@ function buildSkeletonXml(
     `adtcore:description="${escapeXmlAttr(t.description)}" ` +
     `adtcore:name="${escapeXmlAttr(t.name)}" ` +
     `adtcore:type="${escapeXmlAttr(t.type)}" ` +
-    `adtcore:language="EN" adtcore:masterLanguage="EN" ` +
+    `adtcore:language="${escapeXmlAttr(creationLanguage(conn))}" ` +
+    `adtcore:masterLanguage="${escapeXmlAttr(creationLanguage(conn))}" ` +
     `adtcore:responsible="${escapeXmlAttr(conn.cfg.user)}">` +
     `<adtcore:packageRef adtcore:name="${escapeXmlAttr(t.packageName)}"/>` +
     `</${root}>`

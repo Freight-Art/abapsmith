@@ -29,6 +29,8 @@ export interface ProgramCreateInput {
   packageName: string;
   responsible: string;
   fixPointArithmetic: boolean;
+  /** Original/description language; "EN" when absent (the value this body always carried). */
+  language?: string;
 }
 
 /** Local to this module — see the house-idiom note on `escapeXmlAttr` in write.ts. */
@@ -52,7 +54,8 @@ export function buildProgramCreateBody(input: ProgramCreateInput): string {
     `xmlns:adtcore="http://www.sap.com/adt/core" xmlns:abapsource="http://www.sap.com/adt/abapsource" ` +
     `adtcore:description="${escapeXmlAttr(input.description)}" ` +
     `adtcore:name="${escapeXmlAttr(input.name.toUpperCase())}" ` +
-    `adtcore:type="PROG/P" adtcore:language="EN" adtcore:masterLanguage="EN" ` +
+    `adtcore:type="PROG/P" adtcore:language="${escapeXmlAttr(input.language || "EN")}" ` +
+    `adtcore:masterLanguage="${escapeXmlAttr(input.language || "EN")}" ` +
     `adtcore:responsible="${escapeXmlAttr(input.responsible)}"` +
     (input.fixPointArithmetic ? ` abapsource:fixPointArithmetic="true"` : ``) +
     `><adtcore:packageRef adtcore:name="${escapeXmlAttr(input.packageName)}"/></program:abapProgram>`
@@ -82,6 +85,8 @@ export async function createProgram(
     packageName: target.packageName,
     responsible: conn.cfg.user,
     fixPointArithmetic,
+    // Same rule as write.ts's creationLanguage(); inlined to avoid a circular import.
+    language: conn.cfg.language?.trim().toUpperCase() || undefined,
   });
   try {
     await conn.post(PROGRAM_CREATE_COLLECTION, {
